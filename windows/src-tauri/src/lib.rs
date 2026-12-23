@@ -29,6 +29,7 @@ mod log;
 mod mail;
 mod net;
 mod notes;
+mod phone_memory;
 mod openai_compat;
 mod phone_link;
 mod pipe;
@@ -125,6 +126,7 @@ fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
         settings.phone_usage = current.phone_usage;
         settings.phone_recap = current.phone_recap;
         settings.phone_launch = current.phone_launch;
+        settings.phone_memory = current.phone_memory;
         settings.phone_services = current.phone_services.clone();
         settings.phone_relay = current.phone_relay;
         settings.phone_relay_url = current.phone_relay_url.clone();
@@ -760,6 +762,12 @@ fn brain_set_secret(which: String, value: String) -> Result<(), String> {
     brain::set_secret(&which, &value)
 }
 
+/// The Stop button: ends the digest running now (the switch stays as it is).
+#[tauri::command]
+fn brain_stop_digest() -> usize {
+    brain::stop_all()
+}
+
 /// Coucou wakes brain or not (Memory's settings).
 #[tauri::command]
 fn brain_set_wake(app: AppHandle, shared: State<Shared>, on: bool) -> Result<(), String> {
@@ -771,6 +779,9 @@ fn brain_set_wake(app: AppHandle, shared: State<Shared>, on: bool) -> Result<(),
     settings::save(&settings).map_err(|e| e.to_string())?;
     if on {
         brain::start(app);
+    } else {
+        // The switch also ends a digest already running.
+        brain::stop_all();
     }
     Ok(())
 }
@@ -1158,6 +1169,7 @@ pub fn run() {
             local_set_key,
             chat_reset,
             ingest_file,
+            brain_stop_digest,
             secret_present,
             claude_ready,
             subscription_status,
@@ -1189,6 +1201,8 @@ pub fn run() {
             phone_link::phone_usage_set_enabled,
             phone_link::phone_recap_status,
             phone_link::phone_recap_set_enabled,
+            phone_link::phone_memory_status,
+            phone_link::phone_memory_set_enabled,
             phone_link::phone_launch_status,
             phone_link::phone_launch_set_enabled,
             phone_link::phone_link_publish_projects,
@@ -1359,6 +1373,8 @@ pub fn run() {
             // Withdraw the phone link's announcement on the local network before the process ends.
             if let tauri::RunEvent::Exit = event {
                 phone_link::stop_on_exit(app);
+                // A digest started by Coucou ends with it: it spends the user's Claude limit.
+                brain::stop_all();
                 notes::shutdown(app);
                 // GOWA started by Coucou stops with it; the conversations were only in memory.
                 whatsapp::shutdown();
